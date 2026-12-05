@@ -26,7 +26,7 @@
 
     <section id="import" class="import">
       <h2>🎵 Turn a song into piano music</h2>
-      <p class="hint">Upload an audio file you own or have permission to use (mp3, wav, m4a…). Pianoing detects the notes in the first 60 seconds and turns them into a piano lesson you can listen to and play. Best on solo instruments and simple melodies; busy songs with drums and vocals will be approximate. Your file stays on your device.</p>
+      <p class="hint">Upload an audio file you own or have permission to use (mp3, wav, m4a…). Pianoing detects the notes and turns them into a piano lesson you can listen to and play. Best on solo instruments and simple melodies; busy songs with drums and vocals will be approximate. Your file stays on your device.</p>
       <div class="import-controls">
         <input type="file" id="audio-file" accept="audio/*" />
         <select id="import-mode" aria-label="Arrangement">
@@ -34,6 +34,18 @@
           <option value="full">Melody + chords (harder)</option>
         </select>
         <button id="convert" type="button" disabled>Convert to piano</button>
+      </div>
+      <div class="import-controls section-row">
+        <label for="import-start">Start at</label>
+        <input id="import-start" type="text" value="0:00" size="5" inputmode="numeric" aria-label="Start time (minutes:seconds)" />
+        <label for="import-length">Length</label>
+        <select id="import-length">
+          <option value="all">Whole song (up to 6 min)</option>
+          <option value="30">30 seconds</option>
+          <option value="60">1 minute</option>
+          <option value="120">2 minutes</option>
+        </select>
+        <span id="import-duration" class="load-status"></span>
       </div>
       <div id="import-status" class="load-status"></div>
       <div id="import-progress" class="progress" hidden><div id="import-bar"></div></div>

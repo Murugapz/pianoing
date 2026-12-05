@@ -449,10 +449,35 @@
   const impStatus = document.getElementById('import-status');
   const impProgress = document.getElementById('import-progress');
   const impBar = document.getElementById('import-bar');
-  const MAX_SECONDS = 60;
+  const MAX_SECONDS = 360; // longest stretch converted in one go (6 minutes)
+  const MAX_STEPS = 2000;
+  const startEl = document.getElementById('import-start');
+  const lenEl = document.getElementById('import-length');
+  const durEl = document.getElementById('import-duration');
+  const fmtTime = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+  // accepts "1:30", "90" or "1:05:10"-style input; returns seconds (or 0 if unreadable)
+  const parseTime = (str) => {
+    const parts = String(str).trim().split(':').map(Number);
+    if (!parts.length || parts.some((n) => !Number.isFinite(n) || n < 0)) return 0;
+    return parts.reduce((acc, n) => acc * 60 + n, 0);
+  };
   let basicPitch = null; // { engine, lib } created on first use (the model is ~2 MB)
 
-  fileEl.onchange = () => { convertBtn.disabled = !fileEl.files.length; };
+  fileEl.onchange = () => {
+    convertBtn.disabled = !fileEl.files.length;
+    durEl.textContent = '';
+    if (!fileEl.files.length) return;
+    // read just the length of the song so we can show it and keep the start time valid
+    const url = URL.createObjectURL(fileEl.files[0]);
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration)) durEl.textContent = `Song length ${fmtTime(probe.duration)}`;
+      URL.revokeObjectURL(url);
+    };
+    probe.onerror = () => URL.revokeObjectURL(url);
+    probe.src = url;
+  };
 
   // Keep every note playable: fold into the range the laptop-key window can reach.
   const fold = (m) => { while (m > BASE_MAX + WINDOW_SPAN) m -= 12; while (m < BASE_MIN) m += 12; return m; };
@@ -470,7 +495,7 @@
     });
     const steps = [], timing = [];
     const t0 = groups.length ? groups[0].t : 0;
-    groups.slice(0, 400).forEach((g) => {
+    groups.slice(0, MAX_STEPS).forEach((g) => {
       let picked;
       if (mode === 'melody') {
         picked = [g.items.reduce((a, b) => (b.m > a.m ? b : a))]; // highest note carries the tune
@@ -484,25 +509,28 @@
     return { steps, timing };
   }
 
-  async function toMono22k(file) {
+  // Decode, mix down to mono at 22.05 kHz and cut out the requested section.
+  async function toMono22k(file, startSec, lenSec) {
     const ac = new OfflineAudioContext(1, 1, 22050); // decodeAudioData resamples to 22.05 kHz
     const buf = await ac.decodeAudioData(await file.arrayBuffer());
-    const n = Math.min(buf.length, MAX_SECONDS * 22050);
-    const mono = new Float32Array(n);
+    if (startSec >= buf.duration) throw new Error(`The start time is past the end of the song (${fmtTime(buf.duration)}).`);
+    const from = Math.floor(startSec * 22050);
+    const to = Math.min(buf.length, from + Math.floor(Math.min(lenSec, MAX_SECONDS) * 22050));
+    const mono = new Float32Array(to - from);
     for (let c = 0; c < buf.numberOfChannels; c++) {
       const data = buf.getChannelData(c);
-      for (let i = 0; i < n; i++) mono[i] += data[i] / buf.numberOfChannels;
+      for (let i = 0; i < mono.length; i++) mono[i] += data[from + i] / buf.numberOfChannels;
     }
-    return { mono, seconds: buf.duration };
+    return { mono, seconds: buf.duration, startSec, endSec: to / 22050 };
   }
 
-  async function importAudioFile(file, mode) {
+  async function importAudioFile(file, mode, startSec = 0, lenSec = MAX_SECONDS) {
     convertBtn.disabled = true;
     impProgress.hidden = false;
     impBar.style.width = '0%';
     try {
       impStatus.textContent = 'Reading audio…';
-      const { mono, seconds } = await toMono22k(file);
+      const { mono, seconds, endSec } = await toMono22k(file, startSec, lenSec);
 
       impStatus.textContent = 'Loading note-detection model…';
       if (!basicPitch) {
@@ -526,7 +554,8 @@
       if (steps.length < 2) throw new Error('No clear notes were found in this audio.');
 
       const name = file.name.replace(/\.[^.]+$/, '');
-      const clipped = seconds > MAX_SECONDS ? ` (first ${MAX_SECONDS}s)` : '';
+      const partial = startSec > 0 || endSec < seconds - 0.5;
+      const clipped = partial ? ` (${fmtTime(startSec)}–${fmtTime(endSec)})` : '';
       const lessonDef = {
         id: 'import-' + Date.now(), follow: true, base: 60, steps, timing,
         title: `🎵 ${name}${clipped} – ${mode === 'melody' ? 'melody' : 'chords'}`,
@@ -546,7 +575,11 @@
       convertBtn.disabled = !fileEl.files.length;
     }
   }
-  convertBtn.onclick = () => { ensureAudio(); importAudioFile(fileEl.files[0], modeEl.value); };
+  convertBtn.onclick = () => {
+    ensureAudio();
+    const len = lenEl.value === 'all' ? MAX_SECONDS : Number(lenEl.value);
+    importAudioFile(fileEl.files[0], modeEl.value, parseTime(startEl.value), len);
+  };
 
   drawWindow();
   loadSamples(); // start fetching right away; playback needs a key press to unlock audio

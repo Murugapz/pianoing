@@ -55,6 +55,8 @@ button:hover, select:hover { border-color: var(--accent); }
 .import .hint { margin: 0 0 10px; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
 .import-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .import-controls input[type=file] { color: var(--muted); max-width: 100%; }
+.section-row { margin-top: 10px; color: var(--muted); font-size: 0.9rem; }
+.section-row input[type=text] { background: #2b2f3b; color: var(--text); border: 1px solid #3a3f4e; border-radius: 8px; padding: 6px 8px; width: 70px; }
 .import button:disabled { opacity: 0.45; cursor: not-allowed; }
 #import-bar { height: 100%; width: 0; background: var(--press); transition: width 0.2s; }
 #import-status { margin-top: 8px; }
