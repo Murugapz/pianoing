@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pianoing – learn piano on your laptop keyboard</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>🎹 Pianoing</h1>
+    <p class="tagline">No piano? Play one with your keyboard.</p>
+  </header>
+
+  <main>
+    <section id="lesson" aria-live="polite">
+      <div class="lesson-controls">
+        <label for="song">Lesson</label>
+        <select id="song"></select>
+        <button id="listen" type="button">▶ Listen</button>
+        <button id="restart" type="button">↺ Restart</button>
+      </div>
+      <div id="prompt" class="prompt">Free play: press any key on your keyboard!</div>
+      <div id="progress" class="progress" hidden><div id="bar"></div></div>
+    </section>
+
+    <section class="status">
+      <div class="octave">
+        <button id="oct-down" type="button" title="Shift down (Z or ←)">◀ Z</button>
+        <span>Keys play <strong id="range">C4 – F5</strong></span>
+        <button id="oct-up" type="button" title="Shift up (X or →)">X ▶</button>
+      </div>
+      <div id="load-status" class="load-status">Press any key to load piano sounds</div>
+      <div id="now" class="now">&nbsp;</div>
+    </section>
+
+    <div id="piano-wrap">
+      <div id="piano" aria-label="88-key piano"></div>
+    </div>
+
+    <section class="help">
+      <h2>How to play</h2>
+      <div class="map">
+        <div class="row"><span class="rowlabel">Black keys</span>
+          <span class="kc">W</span><span class="kc">E</span><span class="gap"></span><span class="kc">T</span><span class="kc">Y</span><span class="kc">U</span><span class="gap"></span><span class="kc">O</span><span class="kc">P</span>
+        </div>
+        <div class="row"><span class="rowlabel">White keys</span>
+          <span class="kc">A</span><span class="kc">S</span><span class="kc">D</span><span class="kc">F</span><span class="kc">G</span><span class="kc">H</span><span class="kc">J</span><span class="kc">K</span><span class="kc">L</span><span class="kc">;</span><span class="kc">'</span>
+        </div>
+      </div>
+      <ul>
+        <li><b>Z / X</b> or <b>← / →</b> move the playable window one octave down or up. The highlighted band on the piano shows where your keys are.</li>
+        <li>You can also click or tap any of the 88 keys. Drag across them to glide.</li>
+        <li>Hold several keys together to play chords.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="credits">Piano samples: Salamander Grand Piano by Alexander Holm, CC-BY 3.0.</footer>
+  <script src="app.js"></script>
+</body>
+</html>
