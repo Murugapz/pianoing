@@ -348,7 +348,7 @@
   document.getElementById('restart').onclick = () => startLesson(+songSel.value);
 
   function lessonNoteOn(midi) {
-    if (!lesson.steps || step >= lesson.steps.length || demoTimers.length) return;
+    if (!lesson.steps || step >= lesson.steps.length || demo.state === 'playing') return;
     const target = lesson.steps[step];
     const now = performance.now();
     if (target.includes(midi)) {
@@ -382,27 +382,64 @@
     promptEl.textContent = `🎉 Lesson complete! ${stars} (${mistakes} wrong ${mistakes === 1 ? 'note' : 'notes'})`;
   }
 
-  // "Listen": the game plays the lesson for you
-  function stopDemo() {
+  // "Listen": the game plays the lesson for you (▶ Listen -> ⏸ Pause -> ▶ Resume)
+  const listenBtn = document.getElementById('listen');
+  const demo = { state: 'idle', events: [], startedAt: 0, resumeFrom: 0 };
+
+  function setListenLabel() {
+    listenBtn.textContent = demo.state === 'playing' ? '⏸ Pause' : demo.state === 'paused' ? '▶ Resume' : '▶ Listen';
+  }
+  function clearDemoTimers() {
     demoTimers.forEach(clearTimeout);
     demoTimers = [];
+    [...sources.keys()].filter((k) => k.startsWith('demo:')).forEach(noteOff);
   }
-  document.getElementById('listen').onclick = () => {
-    if (!lesson.steps) return;
-    stopDemo();
-    allOff();
+  function stopDemo() {
+    clearDemoTimers();
+    demo.state = 'idle';
+    demo.resumeFrom = 0;
+    setListenLabel();
+  }
+  function buildEvents() {
     const GAP = lesson.id === 'chords' ? 1100 : 480;
-    const last = lesson.steps.length - 1;
-    lesson.steps.forEach((notes, i) => {
-      // imported songs keep their real timing; built-in lessons use an even beat
-      const at = lesson.timing ? lesson.timing[i].t * 1000 : i * GAP;
-      const hold = lesson.timing ? Math.max(120, lesson.timing[i].d * 1000) : GAP * 0.85;
+    // imported songs keep their real timing; built-in lessons use an even beat
+    return lesson.steps.map((notes, i) => ({
+      notes,
+      at: lesson.timing ? lesson.timing[i].t * 1000 : i * GAP,
+      hold: lesson.timing ? Math.max(120, lesson.timing[i].d * 1000) : GAP * 0.85,
+    }));
+  }
+  function playFrom(offsetMs) {
+    demo.state = 'playing';
+    demo.startedAt = performance.now() - offsetMs;
+    setListenLabel();
+    const last = demo.events.length - 1;
+    demo.events.forEach((ev, i) => {
+      if (ev.at < offsetMs) return;
       demoTimers.push(setTimeout(() => {
-        notes.forEach((m) => { noteOff('demo:' + m); noteOn(m, 'demo:' + m); });
-        demoTimers.push(setTimeout(() => notes.forEach((m) => noteOff('demo:' + m)), hold));
-        if (i === last) demoTimers.push(setTimeout(() => { demoTimers = []; }, hold + 200));
-      }, at));
+        if (lesson.follow) fitWindow(ev.notes);
+        ev.notes.forEach((m) => { noteOff('demo:' + m); noteOn(m, 'demo:' + m); });
+        demoTimers.push(setTimeout(() => ev.notes.forEach((m) => noteOff('demo:' + m)), ev.hold));
+        if (i === last) demoTimers.push(setTimeout(stopDemo, ev.hold + 200));
+      }, ev.at - offsetMs));
     });
+  }
+  listenBtn.onclick = () => {
+    if (!lesson.steps) return;
+    if (demo.state === 'playing') {
+      // pause: remember the start of the step we are in, so resuming replays that step cleanly
+      const pos = performance.now() - demo.startedAt;
+      demo.resumeFrom = demo.events.reduce((acc, ev) => (ev.at <= pos ? ev.at : acc), 0);
+      clearDemoTimers();
+      demo.state = 'paused';
+      setListenLabel();
+    } else if (demo.state === 'paused') {
+      playFrom(demo.resumeFrom);
+    } else {
+      allOff();
+      demo.events = buildEvents();
+      playFrom(0);
+    }
   };
 
   // ---------- Import a song: audio file -> notes -> piano lesson ----------
