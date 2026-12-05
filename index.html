@@ -24,6 +24,21 @@
       <div id="progress" class="progress" hidden><div id="bar"></div></div>
     </section>
 
+    <section id="import" class="import">
+      <h2>🎵 Turn a song into piano music</h2>
+      <p class="hint">Upload an audio file you own or have permission to use (mp3, wav, m4a…). Pianoing detects the notes in the first 60 seconds and turns them into a piano lesson you can listen to and play. Best on solo instruments and simple melodies; busy songs with drums and vocals will be approximate. Your file stays on your device.</p>
+      <div class="import-controls">
+        <input type="file" id="audio-file" accept="audio/*" />
+        <select id="import-mode" aria-label="Arrangement">
+          <option value="melody">Melody only (easier)</option>
+          <option value="full">Melody + chords (harder)</option>
+        </select>
+        <button id="convert" type="button" disabled>Convert to piano</button>
+      </div>
+      <div id="import-status" class="load-status"></div>
+      <div id="import-progress" class="progress" hidden><div id="import-bar"></div></div>
+    </section>
+
     <section class="status">
       <div class="octave">
         <button id="oct-down" type="button" title="Shift down (Z or ←)">◀ Z</button>

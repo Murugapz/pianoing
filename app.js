@@ -298,11 +298,26 @@
     return k ? k.label : null;
   };
 
+  // For imported songs the playable window follows the music: shift by whole octaves
+  // (the smallest move) until the next notes fit under the laptop keys.
+  function fitWindow(notes) {
+    const lo = Math.min(...notes), hi = Math.max(...notes);
+    if (lo >= base && hi <= base + WINDOW_SPAN) return;
+    let best = null;
+    for (let b = BASE_MIN; b <= BASE_MAX; b += 12) {
+      if (lo >= b && hi <= b + WINDOW_SPAN && (best === null || Math.abs(b - base) < Math.abs(best - base))) best = b;
+    }
+    if (best === null) best = Math.min(BASE_MAX, Math.max(BASE_MIN, BASE_MIN + Math.floor((lo - BASE_MIN) / 12) * 12));
+    base = best;
+    drawWindow();
+  }
+
   function renderTargets() {
     Object.values(keyEls).forEach((el) => el.classList.remove('target'));
     if (!lesson.steps) return;
     if (step >= lesson.steps.length) return;
     const notes = lesson.steps[step];
+    if (lesson.follow) fitWindow(notes);
     notes.forEach((m) => keyEls[m].classList.add('target'));
     const parts = notes.map((m) => {
       const cap = capFor(m);
@@ -377,16 +392,126 @@
     stopDemo();
     allOff();
     const GAP = lesson.id === 'chords' ? 1100 : 480;
+    const last = lesson.steps.length - 1;
     lesson.steps.forEach((notes, i) => {
+      // imported songs keep their real timing; built-in lessons use an even beat
+      const at = lesson.timing ? lesson.timing[i].t * 1000 : i * GAP;
+      const hold = lesson.timing ? Math.max(120, lesson.timing[i].d * 1000) : GAP * 0.85;
       demoTimers.push(setTimeout(() => {
-        notes.forEach((m) => noteOn(m, 'demo:' + m));
-        demoTimers.push(setTimeout(() => notes.forEach((m) => noteOff('demo:' + m)), GAP * 0.85));
-        if (i === lesson.steps.length - 1) demoTimers.push(setTimeout(() => { demoTimers = []; }, GAP));
-      }, i * GAP));
+        notes.forEach((m) => { noteOff('demo:' + m); noteOn(m, 'demo:' + m); });
+        demoTimers.push(setTimeout(() => notes.forEach((m) => noteOff('demo:' + m)), hold));
+        if (i === last) demoTimers.push(setTimeout(() => { demoTimers = []; }, hold + 200));
+      }, at));
     });
   };
 
+  // ---------- Import a song: audio file -> notes -> piano lesson ----------
+  const fileEl = document.getElementById('audio-file');
+  const convertBtn = document.getElementById('convert');
+  const modeEl = document.getElementById('import-mode');
+  const impStatus = document.getElementById('import-status');
+  const impProgress = document.getElementById('import-progress');
+  const impBar = document.getElementById('import-bar');
+  const MAX_SECONDS = 60;
+  let basicPitch = null; // { engine, lib } created on first use (the model is ~2 MB)
+
+  fileEl.onchange = () => { convertBtn.disabled = !fileEl.files.length; };
+
+  // Keep every note playable: fold into the range the laptop-key window can reach.
+  const fold = (m) => { while (m > BASE_MAX + WINDOW_SPAN) m -= 12; while (m < BASE_MIN) m += 12; return m; };
+
+  // Raw detected notes -> piano steps (grouped by onset), with timing for playback.
+  function pianoize(raw, mode) {
+    const notes = raw
+      .filter((n) => n.durationSeconds >= 0.08)
+      .map((n) => ({ m: fold(n.pitchMidi), t: n.startTimeSeconds, d: Math.min(n.durationSeconds, 2.5), a: n.amplitude }))
+      .sort((a, b) => a.t - b.t);
+    const groups = [];
+    notes.forEach((n) => {
+      const g = groups[groups.length - 1];
+      if (g && n.t - g.t < 0.07) g.items.push(n); else groups.push({ t: n.t, items: [n] });
+    });
+    const steps = [], timing = [];
+    const t0 = groups.length ? groups[0].t : 0;
+    groups.slice(0, 400).forEach((g) => {
+      let picked;
+      if (mode === 'melody') {
+        picked = [g.items.reduce((a, b) => (b.m > a.m ? b : a))]; // highest note carries the tune
+      } else {
+        picked = [...g.items].sort((a, b) => b.a - a.a).slice(0, 3);
+      }
+      const midis = [...new Set(picked.map((n) => n.m))].sort((a, b) => a - b);
+      steps.push(midis);
+      timing.push({ t: g.t - t0, d: Math.max(...picked.map((n) => n.d)) });
+    });
+    return { steps, timing };
+  }
+
+  async function toMono22k(file) {
+    const ac = new OfflineAudioContext(1, 1, 22050); // decodeAudioData resamples to 22.05 kHz
+    const buf = await ac.decodeAudioData(await file.arrayBuffer());
+    const n = Math.min(buf.length, MAX_SECONDS * 22050);
+    const mono = new Float32Array(n);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const data = buf.getChannelData(c);
+      for (let i = 0; i < n; i++) mono[i] += data[i] / buf.numberOfChannels;
+    }
+    return { mono, seconds: buf.duration };
+  }
+
+  async function importAudioFile(file, mode) {
+    convertBtn.disabled = true;
+    impProgress.hidden = false;
+    impBar.style.width = '0%';
+    try {
+      impStatus.textContent = 'Reading audio…';
+      const { mono, seconds } = await toMono22k(file);
+
+      impStatus.textContent = 'Loading note-detection model…';
+      if (!basicPitch) {
+        const lib = await import('./vendor/basic-pitch.js');
+        basicPitch = { lib, engine: new lib.BasicPitch('model/model.json') };
+      }
+      const { lib, engine } = basicPitch;
+
+      const frames = [], onsets = [], contours = [];
+      await engine.evaluateModel(
+        mono,
+        (f, o, c) => { frames.push(...f); onsets.push(...o); contours.push(...c); },
+        (p) => {
+          impBar.style.width = Math.round(p * 100) + '%';
+          impStatus.textContent = `Listening for notes… ${Math.round(p * 100)}%`;
+        },
+      );
+
+      const raw = lib.noteFramesToTime(lib.outputToNotesPoly(frames, onsets, 0.5, 0.3, 5));
+      const { steps, timing } = pianoize(raw, mode);
+      if (steps.length < 2) throw new Error('No clear notes were found in this audio.');
+
+      const name = file.name.replace(/\.[^.]+$/, '');
+      const clipped = seconds > MAX_SECONDS ? ` (first ${MAX_SECONDS}s)` : '';
+      const lessonDef = {
+        id: 'import-' + Date.now(), follow: true, base: 60, steps, timing,
+        title: `🎵 ${name}${clipped} – ${mode === 'melody' ? 'melody' : 'chords'}`,
+      };
+      LESSONS.push(lessonDef);
+      songSel.add(new Option(lessonDef.title, LESSONS.length - 1));
+      songSel.value = LESSONS.length - 1;
+      startLesson(LESSONS.length - 1);
+      impBar.style.width = '100%';
+      impStatus.textContent = `✅ Done: ${steps.length} steps. Press ▶ Listen to hear it as piano, or play along.`;
+      return lessonDef;
+    } catch (err) {
+      console.error(err);
+      impStatus.textContent = '⚠️ ' + (err && err.message ? err.message : 'Could not convert this file.');
+      return null;
+    } finally {
+      convertBtn.disabled = !fileEl.files.length;
+    }
+  }
+  convertBtn.onclick = () => { ensureAudio(); importAudioFile(fileEl.files[0], modeEl.value); };
+
   drawWindow();
   loadSamples(); // start fetching right away; playback needs a key press to unlock audio
-  window.__pianoing = { noteOn, noteOff, getBase: () => base }; // handy for testing
+  window.__pianoing = { noteOn, noteOff, getBase: () => base, importAudioFile }; // handy for testing
 })();

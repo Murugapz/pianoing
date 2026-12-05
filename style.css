@@ -50,6 +50,14 @@ button:hover, select:hover { border-color: var(--accent); }
 .octave strong { color: var(--text); }
 .now { font-size: 1.4rem; font-weight: 700; color: var(--press); min-width: 8ch; text-align: right; }
 
+.import { background: var(--panel); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+.import h2 { margin: 0 0 6px; font-size: 1.05rem; }
+.import .hint { margin: 0 0 10px; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
+.import-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.import-controls input[type=file] { color: var(--muted); max-width: 100%; }
+.import button:disabled { opacity: 0.45; cursor: not-allowed; }
+#import-bar { height: 100%; width: 0; background: var(--press); transition: width 0.2s; }
+#import-status { margin-top: 8px; }
 .load-status { color: var(--muted); font-size: 0.85rem; }
 .credits { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 0 0 24px; }
 #piano-wrap { overflow-x: auto; padding-bottom: 6px; }
