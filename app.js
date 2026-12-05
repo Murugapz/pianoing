@@ -401,8 +401,8 @@
     setListenLabel();
   }
   function buildEvents() {
+    if (lesson.playback) return lesson.playback; // imported songs: every detected note, real timing
     const GAP = lesson.id === 'chords' ? 1100 : 480;
-    // imported songs keep their real timing; built-in lessons use an even beat
     return lesson.steps.map((notes, i) => ({
       notes,
       at: lesson.timing ? lesson.timing[i].t * 1000 : i * GAP,
@@ -413,16 +413,17 @@
     demo.state = 'playing';
     demo.startedAt = performance.now() - offsetMs;
     setListenLabel();
-    const last = demo.events.length - 1;
-    demo.events.forEach((ev, i) => {
+    let endAt = 0;
+    demo.events.forEach((ev) => {
+      endAt = Math.max(endAt, ev.at + ev.hold);
       if (ev.at < offsetMs) return;
       demoTimers.push(setTimeout(() => {
-        if (lesson.follow) fitWindow(ev.notes);
+        if (lesson.follow && !lesson.playback) fitWindow(ev.notes);
         ev.notes.forEach((m) => { noteOff('demo:' + m); noteOn(m, 'demo:' + m); });
         demoTimers.push(setTimeout(() => ev.notes.forEach((m) => noteOff('demo:' + m)), ev.hold));
-        if (i === last) demoTimers.push(setTimeout(stopDemo, ev.hold + 200));
       }, ev.at - offsetMs));
     });
+    demoTimers.push(setTimeout(stopDemo, Math.max(0, endAt - offsetMs) + 300));
   }
   listenBtn.onclick = () => {
     if (!lesson.steps) return;
@@ -510,6 +511,23 @@
   }
 
   // Decode, mix down to mono at 22.05 kHz and cut out the requested section.
+  // Everything the model heard, kept polyphonic and with real overlaps. Each note rings a little
+  // past its detected end (like a sustain pedal) so the music flows instead of sounding chopped.
+  function buildPlayback(raw) {
+    const notes = raw
+      .filter((n) => n.durationSeconds >= 0.05)
+      .map((n) => ({ m: fold(n.pitchMidi), t: n.startTimeSeconds, d: n.durationSeconds }))
+      .sort((a, b) => a.t - b.t)
+      .slice(0, 8000);
+    if (!notes.length) return [];
+    const t0 = notes[0].t;
+    return notes.map((n) => ({
+      notes: [n.m],
+      at: (n.t - t0) * 1000,
+      hold: Math.min(4000, Math.max(350, n.d * 1000 + 450)),
+    }));
+  }
+
   async function toMono22k(file, startSec, lenSec) {
     const ac = new OfflineAudioContext(1, 1, 22050); // decodeAudioData resamples to 22.05 kHz
     const buf = await ac.decodeAudioData(await file.arrayBuffer());
@@ -549,7 +567,9 @@
         },
       );
 
-      const raw = lib.noteFramesToTime(lib.outputToNotesPoly(frames, onsets, 0.5, 0.3, 5));
+      const more = document.getElementById('import-detail').value === 'more';
+      // lower thresholds = the model keeps quieter and shorter notes (fewer gaps, a few extra wrong notes)
+      const raw = lib.noteFramesToTime(lib.outputToNotesPoly(frames, onsets, more ? 0.3 : 0.5, more ? 0.15 : 0.3, more ? 3 : 5));
       const { steps, timing } = pianoize(raw, mode);
       if (steps.length < 2) throw new Error('No clear notes were found in this audio.');
 
@@ -557,7 +577,7 @@
       const partial = startSec > 0 || endSec < seconds - 0.5;
       const clipped = partial ? ` (${fmtTime(startSec)}–${fmtTime(endSec)})` : '';
       const lessonDef = {
-        id: 'import-' + Date.now(), follow: true, base: 60, steps, timing,
+        id: 'import-' + Date.now(), follow: true, base: 60, steps, timing, playback: buildPlayback(raw),
         title: `🎵 ${name}${clipped} – ${mode === 'melody' ? 'melody' : 'chords'}`,
       };
       LESSONS.push(lessonDef);
